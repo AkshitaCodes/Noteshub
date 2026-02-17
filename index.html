@@ -1,0 +1,1779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NotesHub - Secure Library</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/toxicity"></script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <style>
+        :root { 
+            --primary: #2c3e50; --accent: #3ecf8e; --bg: #f4f7f6; --gold: #f1c40f; 
+            --error: #e74c3c; --card-bg: #ffffff; --text: #000000; --header-bg: #ffffff; 
+            --chat-bg: #ffffff; --user-msg: #3ecf8e; --bot-msg: #f1f1f1;
+        }
+        
+        body.dark-mode { 
+            --bg: #121212; --card-bg: #1e1e1e; --text: #e0e0e0; 
+            --header-bg: #1a1a1a; --primary: #000000; 
+            --chat-bg: #2c2c2c; --user-msg: #2ecc71; --bot-msg: #444;
+        }
+        
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { display: flex; height: 100vh; background: var(--bg); overflow: hidden; color: var(--text); transition: background 0.3s, color 0.3s; }
+
+        /* --- TOAST --- */
+        #toast-container { position: fixed; top: 20px; right: 20px; left: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+        .toast { padding: 15px 25px; border-radius: 8px; color: white; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,0.15); animation: slideIn 0.3s ease; width: auto; align-self: flex-end; pointer-events: auto; }
+        .toast.success { background: var(--accent); }
+        .toast.error { background: var(--error); }
+        .toast.info { background: #3498db; }
+        @media (max-width: 600px) { .toast { width: 100%; align-self: center; } }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+        /* --- SPINNER --- */
+        .spinner { width: 20px; height: 20px; border: 3px solid rgba(255,255,255,0.3); border-radius: 50%; border-top-color: #fff; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .btn-loading { pointer-events: none; opacity: 0.8; }
+
+        /* --- PROGRESS BAR --- */
+        .progress-container { width: 100%; margin-top: 15px; display: none; }
+        .progress-bg { background: #eee; height: 10px; border-radius: 5px; overflow: hidden; width: 100%; }
+        .progress-bar { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s ease; }
+        .progress-text { font-size: 0.8rem; color: var(--text); text-align: center; margin-top: 5px; font-weight: bold; }
+
+        /* --- RECENT BAR --- */
+        #recent-view-bar { padding: 10px 20px; background: rgba(128,128,128,0.05); display: none; flex-direction: column; gap: 10px; border-bottom: 1px solid #ddd; }
+        .recent-grid { display: flex; gap: 15px; overflow-x: auto; padding-bottom: 5px; scrollbar-width: none; -ms-overflow-style: none; }
+        .recent-grid::-webkit-scrollbar { display: none; }
+        .recent-card { 
+            background: var(--card-bg); padding: 10px 15px; border-radius: 8px; 
+            font-size: 0.85rem; border: 1px solid #ddd; cursor: pointer; 
+            white-space: nowrap; display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+        }
+
+        /* --- AUTH --- */
+        #auth-screen { position: fixed; inset: 0; background: var(--primary); display: flex; justify-content: center; align-items: center; z-index: 5000; padding: 20px; flex-direction: column; }
+        .auth-box { background: white; padding: 30px; border-radius: 15px; width: 100%; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); text-align: center; margin-bottom: 20px; }
+        .auth-box h2 { margin-bottom: 20px; color: #2c3e50; font-size: 1.5rem; }
+        .auth-box input { width: 100%; padding: 12px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 8px; outline: none; color: #000; font-size: 16px; } 
+        .auth-btn { width: 100%; padding: 12px; background: var(--accent); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-bottom: 10px; min-height: 45px; font-size: 1rem; }
+        .toggle-link { color: #3498db; cursor: pointer; font-size: 0.9rem; margin-top: 10px; display: inline-block; padding: 5px; }
+        .forgot-link { color: #e74c3c; cursor: pointer; font-size: 0.85rem; display: block; margin-bottom: 15px; text-align: right; padding: 5px; }
+        .back-btn-row { text-align: left; margin-bottom: 15px; }
+        .back-btn-auth { background: none; border: none; color: #7f8c8d; cursor: pointer; font-size: 0.9rem; display: flex; align-items: center; gap: 5px; padding: 5px 0; }
+        .back-btn-auth:hover { color: var(--primary); }
+
+        /* Auth Footer Links */
+        .auth-footer { margin-top: 20px; text-align: center; font-size: 0.8rem; color: rgba(255,255,255,0.7); }
+        .auth-footer a { color: white; text-decoration: none; margin: 0 8px; transition:0.3s; }
+        .auth-footer a:hover { text-decoration: underline; color: var(--accent); }
+
+        /* Terms Checkbox */
+        .terms-check-container { text-align: left; font-size: 0.85rem; margin-bottom: 15px; display: flex; align-items: flex-start; gap: 10px; color: #555; }
+        .terms-check-container input { width: auto; margin-top: 4px; }
+        .terms-check-container a { color: #3498db; text-decoration: none; }
+
+        /* --- MAIN APP --- */
+        #app-container { display: none; width: 100%; height: 100%; flex-direction: row; position: relative; }
+        
+        #sidebar { 
+            width: 260px; background: var(--primary); color: white; display: flex; flex-direction: column; 
+            transition: transform 0.3s ease; z-index: 2000; overflow-y: auto;
+        }
+        #sidebar-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1900; display: none; }
+
+        .sidebar-header { padding: 25px 20px; font-size: 1.2rem; font-weight: bold; border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; justify-content: space-between; align-items: center; }
+        .course-btn { padding: 15px 20px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.05); transition: 0.3s; display: flex; justify-content: space-between; align-items: center; }
+        .course-btn.active { background: #34495e; border-left: 4px solid var(--accent); }
+        .req-badge { background: var(--error); color: white; font-size: 0.75rem; padding: 2px 8px; border-radius: 10px; font-weight: bold; display: none; }
+
+        #main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; width: 100%; }
+        
+        header { 
+            background: var(--header-bg); padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; 
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05); gap: 10px; min-height: 60px; z-index: 100;
+        }
+        
+        #mobile-menu-btn { display: none; font-size: 1.4rem; color: var(--text); background: none; border: none; cursor: pointer; padding: 5px; margin-right: 5px; }
+        .search-container { flex: 1; max-width: 400px; position: relative; transition: 0.3s; }
+        .search-container i { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: #888; }
+        #search-input { width: 100%; padding: 10px 10px 10px 40px; border: 1px solid #ddd; border-radius: 25px; outline: none; background: var(--card-bg); color: var(--text); font-size: 16px; }
+        .header-action-btn { background: none; border: none; font-size: 1.4rem; cursor: pointer; color: var(--text); padding: 8px; border-radius: 50%; transition: 0.3s; margin-left: 5px; }
+        .header-action-btn:hover { background: rgba(128,128,128,0.2); }
+
+        /* --- ADMIN PANELS --- */
+        .admin-view-section { display: none; padding: 15px; overflow-y: auto; -webkit-overflow-scrolling: touch; flex: 1; }
+        .admin-view-section.active { display: block; }
+        .admin-panel-container { background: var(--card-bg); margin: 0 auto; padding: 20px; border-radius: 12px; border: 1px dashed var(--accent); max-width: 800px; width: 100%; }
+        .admin-form { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 15px; align-items: center; }
+        .btn-choose { 
+            border: 2px solid #ddd; color: var(--text); background: var(--card-bg); 
+            padding: 10px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; 
+            display: inline-block; white-space: nowrap; 
+            position: relative; overflow: hidden; width: 100%; text-align: center;
+        }
+        @media(min-width: 600px) { .btn-choose { width: auto; } }
+        #file-link-display { color: #3498db; text-decoration: underline; font-size: 0.85rem; margin-left: 10px; cursor: default; display: block; margin-top: 5px; word-break: break-all; }
+        .btn-upload { background: var(--accent); color: white; border: none; padding: 10px 25px; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.3s; min-width: 120px; height: 42px; display: flex; align-items: center; justify-content: center; width: 100%; }
+        @media(min-width: 600px) { .btn-upload { width: auto; } }
+        
+        /* Requests List */
+        .req-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .refresh-btn { background: none; border: none; font-size: 1.2rem; cursor: pointer; color: var(--accent); transition: 0.3s; padding: 10px; }
+        .req-item { display: flex; justify-content: space-between; align-items: center; padding: 15px; border-bottom: 1px solid #eee; background: var(--card-bg); margin-bottom: 10px; border-radius: 8px; flex-wrap: wrap; gap: 10px; }
+        .req-check { color: #ccc; cursor: pointer; font-size: 1.5rem; transition: 0.3s; padding: 5px; }
+        .req-check:hover { color: var(--accent); }
+
+        /* Hierarchy */
+        .breadcrumb { margin-bottom: 20px; font-weight: bold; color: var(--accent); cursor: pointer; font-size: 0.95rem; line-height: 1.5; }
+        .folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 15px; }
+        @media(min-width: 768px) { .folder-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
+        .folder-card { background: var(--card-bg); padding: 20px; border-radius: 8px; text-align: center; cursor: pointer; border: 1px solid #eee; transition: 0.2s; word-wrap: break-word; }
+        .folder-card:hover { transform: translateY(-3px); border-color: var(--accent); }
+        .folder-icon { font-size: 2rem; color: #f39c12; margin-bottom: 10px; }
+
+        /* --- TABS & GRID --- */
+        #student-view-container { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+        #tabs-bar { display: flex; gap: 10px; padding: 15px 20px; background: rgba(128,128,128,0.05); border-bottom: 1px solid #ddd; min-height: 60px; overflow-x: auto; scrollbar-width: none; }
+        #tabs-bar::-webkit-scrollbar { display: none; }
+        .tab-btn { padding: 8px 20px; background: var(--card-bg); color: var(--text); border: 1px solid #ccc; border-radius: 20px; cursor: pointer; font-weight: bold; white-space: nowrap; transition: 0.3s; font-size: 0.9rem; flex-shrink: 0; }
+        .tab-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+        #content-body { flex: 1; padding: 20px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 60px; }
+        .subject-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 15px; }
+        @media(min-width: 768px) { .subject-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px; } }
+        .subject-card { 
+            background: var(--card-bg); padding: 25px 15px; border-radius: 12px; 
+            text-align: center; cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.05); 
+            position: relative; transition: 0.3s; word-wrap: break-word;
+        }
+        .subject-card:hover { transform: translateY(-5px); box-shadow: 0 8px 15px rgba(0,0,0,0.1); }
+        .subject-card i.fa-file-pdf { font-size: 2.5rem; color: #e74c3c; margin-bottom: 10px; }
+        .delete-btn { position: absolute; top: 10px; right: 10px; color: var(--error); display: none; padding: 10px; cursor: pointer; background: rgba(231, 76, 60, 0.1); border-radius: 5px; z-index: 10; }
+        .edit-btn { position: absolute; top: 10px; left: 10px; color: #3498db; display: none; padding: 10px; cursor: pointer; background: rgba(52, 152, 219, 0.1); border-radius: 5px; z-index: 10; }
+        .tag-badge { position: absolute; top: 10px; left: 10px; font-size: 0.7rem; background: var(--accent); color: white; padding: 3px 8px; border-radius: 15px; font-weight: bold; text-transform: uppercase; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* --- RATINGS --- */
+        .card-rating-display { margin-top: 10px; font-size: 0.9rem; color: var(--gold); display: flex; justify-content: center; align-items: center; gap: 5px; cursor: pointer; padding: 5px; border-radius: 5px; transition: 0.2s; }
+        .star-input-group { display: flex; gap: 8px; justify-content: center; margin-bottom: 15px; }
+        .star-icon { font-size: 2rem; color: #ddd; cursor: pointer; transition: 0.2s; padding: 5px; }
+        .star-icon.active { color: var(--gold); }
+        #reviews-list-container { max-height: 200px; overflow-y: auto; text-align: left; margin-top: 20px; border-top: 1px solid #eee; padding-top: 10px; }
+        .review-item { padding: 10px 0; border-bottom: 1px solid #f5f5f5; font-size: 0.85rem; }
+        .review-header { display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 4px; }
+        
+        .fab-btn { position: fixed; bottom: 80px; right: 30px; background: var(--accent); color: white; width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; box-shadow: 0 4px 15px rgba(0,0,0,0.3); cursor: pointer; transition: 0.3s; z-index: 1800; }
+        .fab-btn:hover { transform: scale(1.1); background: #2ecc71; }
+        @media(max-width: 600px) { .fab-btn { bottom: 80px; right: 20px; width: 55px; height: 55px; } }
+
+        /* Modals - Responsive Updates */
+        #payment-modal, #pdf-modal, #profile-modal, #rate-modal, #request-modal, #notification-modal, #admin-reviews-modal, #confirm-req-modal, #edit-pdf-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.95); display: none; justify-content: center; align-items: center; z-index: 4000; padding: 20px; }
+        .modal-box { background: var(--card-bg); padding: 25px; border-radius: 15px; width: 100%; max-width: 400px; text-align: center; color: var(--text); box-shadow: 0 10px 40px rgba(0,0,0,0.3); max-height: 90vh; overflow-y: auto; }
+        .modal-box input, .modal-box textarea { width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px; outline: none; background: var(--bg); color: var(--text); font-size: 16px; }
+        
+        #pdf-modal { flex-direction: column; padding: 0; background: #333; }
+        .modal-header { width: 100%; padding: 10px 15px; color: white; display: flex; justify-content: space-between; align-items: center; background: #000; min-height: 60px; z-index: 5000; position: relative; }
+        #pdf-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; font-size: 0.9rem; }
+        
+        /* PDF Viewer Container */
+        #pdf-viewer-container { 
+            flex: 1; 
+            overflow: auto; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: flex-start; 
+            background: #333; 
+            padding: 20px; 
+            width: 100%; 
+            -webkit-overflow-scrolling: touch; 
+            position: relative; 
+            z-index: 4001; 
+            padding-bottom: 100px; 
+        }
+        
+        /* CANVAS FIX */
+        canvas { 
+            margin: 0 auto 25px auto; 
+            box-shadow: 0 0 20px rgba(0,0,0,0.5); 
+            display: block; 
+            max-width: none;
+        }
+        
+        /* --- FLOATING ZOOM BAR --- */
+        #floating-zoom-bar {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 10px 25px;
+            border-radius: 30px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            z-index: 99999;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.6);
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        
+        .zoom-btn {
+            background: #444;
+            border: 1px solid #666;
+            color: white;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            transition: 0.2s;
+            font-weight: bold;
+        }
+        .zoom-btn:active { background: var(--accent); border-color: var(--accent); transform: scale(0.95); }
+        
+        #zoom-level-text {
+            color: white;
+            font-weight: bold;
+            font-size: 1rem;
+            min-width: 50px;
+            text-align: center;
+        }
+
+        /* --- APP FOOTER (BOTTOM) --- */
+        .app-footer {
+            background: var(--header-bg);
+            border-top: 1px solid #ddd;
+            padding: 10px 15px;
+            text-align: center;
+            font-size: 0.75rem;
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            z-index: 100;
+            flex-shrink: 0;
+        }
+        .app-footer a {
+            color: var(--text);
+            text-decoration: none;
+            opacity: 0.7;
+            transition: 0.3s;
+        }
+        .app-footer a:hover {
+            color: var(--accent);
+            opacity: 1;
+        }
+
+        /* --- AI TICKER (Updated Style for Uniqueness) --- */
+        #quote-ticker-container {
+            /* Distinct Gradient Background */
+            background: linear-gradient(90deg, #8e44ad 0%, #c0392b 100%);
+            color: white;
+            height: 45px;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            position: relative;
+            flex-shrink: 0;
+            z-index: 90;
+            border-bottom: 2px solid rgba(255,255,255,0.1);
+        }
+        .quote-ticker-track {
+            display: flex;
+            white-space: nowrap;
+            /* SLOW SPEED: 80s for reading time */
+            animation: ticker 80s linear infinite; 
+        }
+        .quote-card {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 6px 18px;
+            margin: 0 30px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border: 1px solid rgba(255,255,255,0.2);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .quote-card i { color: #f1c40f; }
+
+        /* ENDLESS LOOP LOGIC */
+        @keyframes ticker {
+            0% { transform: translateX(0); }
+            /* Move exactly 50% left because content is doubled */
+            100% { transform: translateX(-50%); } 
+        }
+
+        /* --- DRAGGABLE AI CHAT BOT --- */
+        #ai-chat-btn {
+            position: fixed; /* Fixed so it moves relative to screen */
+            bottom: 120px; /* Initial Position */
+            right: 20px;
+            background: #6c5ce7;
+            color: white;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.5rem;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            cursor: pointer;
+            z-index: 10000;
+            border: 2px solid white;
+            touch-action: none; /* Important for dragging on mobile */
+        }
+        
+        #ai-chat-window {
+            position: fixed; /* Attach to viewport */
+            bottom: 180px; /* Above the button initially */
+            right: 20px;
+            width: 300px;
+            height: 400px;
+            background: var(--chat-bg);
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            display: none;
+            flex-direction: column;
+            z-index: 10000;
+            border: 1px solid #ddd;
+            overflow: hidden;
+            /* No transition during drag for smoothness */
+        }
+        
+        .chat-header {
+            background: #6c5ce7;
+            color: white;
+            padding: 15px;
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .chat-messages {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            background: var(--card-bg);
+        }
+        
+        .chat-msg {
+            padding: 8px 12px;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            max-width: 80%;
+            line-height: 1.4;
+        }
+        .chat-msg.user { background: var(--user-msg); color: white; align-self: flex-end; }
+        .chat-msg.bot { background: var(--bot-msg); color: var(--text); align-self: flex-start; }
+        
+        .chat-input-area {
+            padding: 10px;
+            border-top: 1px solid #ddd;
+            display: flex;
+            gap: 5px;
+            background: var(--card-bg);
+        }
+        .chat-input-area input {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            outline: none;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        /* Dropdowns */
+        .custom-select-wrapper { position: relative; flex: 1; min-width: 250px; width: 100%; margin-bottom: 10px; }
+        .custom-select-input { width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 8px; outline: none; background: var(--card-bg); color: var(--text); cursor: pointer; font-size: 16px; }
+        .custom-dropdown-list { position: absolute; top: 105%; left: 0; width: 100%; background: var(--card-bg); border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); max-height: 200px; overflow-y: auto; z-index: 1000; display: none; border: 1px solid #eee; }
+        .dropdown-item { padding: 12px 15px; cursor: pointer; transition: 0.2s; font-size: 0.9rem; color: var(--text); border-bottom: 1px solid #f9f9f9; }
+        .dropdown-item:hover { background: var(--bg); color: var(--accent); }
+
+        /* --- MOBILE MEDIA QUERIES (Layout Shifts) --- */
+        @media (max-width: 768px) {
+            #app-container { overflow-x: hidden; }
+            #sidebar { position: fixed; top: 0; left: 0; height: 100%; transform: translateX(-100%); width: 260px; box-shadow: 2px 0 10px rgba(0,0,0,0.3); }
+            #sidebar.open { transform: translateX(0); }
+            #mobile-menu-btn { display: block; } 
+            #sidebar-overlay.active { display: block; }
+            #admin-indicator { display: none !important; }
+            .search-container { max-width: 100%; flex: 1; }
+            #current-course { display: none; }
+            header { padding: 10px; gap: 8px; }
+            .header-action-btn { padding: 6px; font-size: 1.2rem; }
+            #pdf-modal button.text-btn { padding: 8px 10px; font-size: 0.8rem; }
+            .zoom-btn { width: 32px; height: 32px; font-size: 1rem; }
+            .admin-form { flex-direction: column; align-items: stretch; }
+            .custom-select-wrapper { min-width: 100%; }
+            /* Chat adjustments for mobile */
+            #ai-chat-window { width: 85%; right: 20px; bottom: 180px; height: 40%; }
+        }
+    </style>
+</head>
+<body oncontextmenu="return false;">
+
+    <div id="toast-container"></div>
+
+    <div id="auth-screen">
+        <div class="auth-box" id="login-container">
+            <h2>NotesHub Login</h2>
+            <input type="email" id="login-email" placeholder="Email Address" autocomplete="off">
+            <input type="password" id="login-pass" placeholder="Password" autocomplete="off">
+            <span class="forgot-link" onclick="switchAuthView('forgot')">Forgot Password?</span>
+            <button class="auth-btn" id="btn-login" onclick="handleLogin()">Sign In</button>
+            <p class="toggle-link" onclick="switchAuthView('signup')">New here? Join NotesHub</p>
+        </div>
+
+        <div class="auth-box" id="signup-container" style="display:none;">
+            <div class="back-btn-row">
+                <button class="back-btn-auth" onclick="switchAuthView('login')"><i class="fas fa-arrow-left"></i> Back</button>
+            </div>
+            <h2>Create Account</h2>
+            <input type="text" id="sign-name" placeholder="Full Name" autocomplete="off">
+            <input type="text" id="sign-phone" placeholder="Phone Number" autocomplete="off">
+            <input type="text" id="sign-stream" placeholder="Stream (Optional)" autocomplete="off">
+            <input type="email" id="sign-email" placeholder="Email Address" autocomplete="off">
+            <input type="password" id="sign-pass" placeholder="Create Password" autocomplete="off">
+            
+            <div class="terms-check-container">
+                <input type="checkbox" id="sign-agree">
+                <label for="sign-agree">I agree to the <a href="terms.html" target="_blank">Terms & Conditions</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>.</label>
+            </div>
+
+            <button class="auth-btn" id="btn-signup" onclick="handleSignup()">Join NotesHub</button>
+        </div>
+
+        <div class="auth-box" id="forgot-container" style="display:none;">
+            <div class="back-btn-row">
+                <button class="back-btn-auth" onclick="switchAuthView('login')"><i class="fas fa-arrow-left"></i> Back to Login</button>
+            </div>
+            <h2>Reset Password</h2>
+            <p style="font-size:0.9rem; margin-bottom:15px; color:#666;">Enter your email to receive a verification code.</p>
+            <input type="email" id="forgot-email" placeholder="Email Address" autocomplete="off">
+            <button class="auth-btn" id="btn-send-code" onclick="sendResetCode()">Send Code</button>
+        </div>
+
+        <div class="auth-box" id="reset-container" style="display:none;">
+             <div class="back-btn-row">
+                <button class="back-btn-auth" onclick="switchAuthView('forgot')"><i class="fas fa-arrow-left"></i> Try different email</button>
+            </div>
+            <h2>New Password</h2>
+            <p style="font-size:0.9rem; margin-bottom:15px; color:#666;">Enter the code from your email.</p>
+            <input type="text" id="reset-code" placeholder="6-Digit Code" autocomplete="off">
+            <input type="password" id="new-password" placeholder="New Password" autocomplete="off">
+            <button class="auth-btn" id="btn-reset-pass" onclick="verifyAndReset()">Update Password</button>
+        </div>
+
+        <div class="auth-footer">
+            <a href="privacy.html" target="_blank">Privacy Policy</a> |
+            <a href="terms.html" target="_blank">Terms & Conditions</a> |
+            <a href="refund.html" target="_blank">Refund Policy</a>
+            <a href="contact.html" target="_blank">Contact Us</a>
+        </div>
+    </div>
+
+    <div id="app-container">
+        <div id="sidebar-overlay" onclick="toggleSidebar()"></div>
+
+        <div id="sidebar">
+            <div class="sidebar-header">
+                NOTESHUB
+                <i class="fas fa-times" onclick="toggleSidebar()" style="cursor:pointer; font-size:1.2rem; display:none;" id="sidebar-close-icon"></i>
+            </div>
+            
+            <div id="course-list"></div>
+            
+            <div id="admin-sidebar-links" style="display:none; flex:1;">
+                <div class="course-btn active" onclick="switchAdminTab('upload', this); toggleSidebar()">Upload Notes</div>
+                <div class="course-btn" onclick="switchAdminTab('reviews', this); toggleSidebar()">Check Reviews</div>
+                <div class="course-btn" onclick="switchAdminTab('requests', this); toggleSidebar()">Requested Notes <span id="req-badge" class="req-badge">0</span></div>
+                <div class="course-btn" onclick="switchAdminTab('manage', this); toggleSidebar()">Manage PDFs</div>
+            </div>
+
+            <div style="margin-top:auto; padding:20px; border-top:1px solid #333; cursor:pointer;" onclick="logout()">
+                <i class="fas fa-sign-out-alt"></i> Logout
+            </div>
+        </div>
+
+        <div id="main-content">
+            <header>
+                <button id="mobile-menu-btn" onclick="toggleSidebar()">
+                    <i class="fas fa-bars"></i>
+                </button>
+
+                <h2 id="current-course" style="white-space: nowrap;">Library</h2>
+                
+                <div class="search-container" id="main-search">
+                    <i class="fas fa-search"></i>
+                    <input type="text" id="search-input" placeholder="Search..." oninput="handleSearch()" autocomplete="off">
+                </div>
+                
+                <div style="display: flex; align-items: center; flex-shrink: 0;">
+                    <button class="header-action-btn" onclick="toggleTheme()" title="Toggle Night Mode">
+                        <i class="fas fa-moon" id="theme-icon"></i>
+                    </button>
+                    <button class="header-action-btn" onclick="openProfile()" title="User Profile">
+                        <i class="fas fa-user-circle"></i>
+                    </button>
+                    <button id="admin-req-toggle" class="header-action-btn" onclick="switchAdminTab('requests')" title="View Requests" style="display:none; color:var(--accent);">
+                        <i class="fas fa-inbox"></i>
+                    </button>
+                </div>
+                <div id="admin-indicator" style="font-weight:bold; color:var(--accent); display:none; margin-left: 10px;">ADMIN MODE</div>
+            </header>
+
+            <div id="recent-view-bar">
+                <span style="font-size: 0.8rem; font-weight: bold; opacity: 0.7;">RECENTLY VIEWED</span>
+                <div class="recent-grid" id="recent-grid"></div>
+            </div>
+            
+            <div id="student-view-container">
+                <div id="tabs-bar"></div>
+                <div id="content-body"><div class="subject-grid" id="subject-grid"></div></div>
+            </div>
+
+            <div id="view-upload" class="admin-view-section">
+                <h3>Upload New Material</h3>
+                <div class="admin-panel-container" style="margin-top:20px;">
+                    <div class="admin-form">
+                        <div class="custom-select-wrapper"><input type="text" id="adm-course" class="custom-select-input" placeholder="Course" autocomplete="off" onfocus="showDropdown('course-drop')" oninput="filterDropdown('adm-course', 'course-drop')"><div id="course-drop" class="custom-dropdown-list"></div></div>
+                        <div class="custom-select-wrapper"><input type="text" id="adm-year" class="custom-select-input" placeholder="Year/Sem" autocomplete="off" onfocus="showDropdown('year-drop')" oninput="filterDropdown('adm-year', 'year-drop')"><div id="year-drop" class="custom-dropdown-list"></div></div>
+                        <div class="custom-select-wrapper"><input type="text" id="adm-subject" class="custom-select-input" placeholder="Subject" autocomplete="off" onfocus="showDropdown('sub-drop')" oninput="filterDropdown('adm-subject', 'sub-drop')"><div id="sub-drop" class="custom-dropdown-list"></div></div>
+                        <div class="custom-select-wrapper"><input type="text" id="adm-tag" class="custom-select-input" placeholder="Tag (e.g. PyQ)" autocomplete="off"></div>
+                        
+                        <div style="display:flex; align-items:center; width: 100%; flex-wrap: wrap; gap: 10px;">
+                            <label class="btn-choose">Choose PDF
+                                <input type="file" id="adm-file" accept=".pdf" style="position:absolute; inset:0; opacity:0; cursor:pointer;" onchange="handleFileDisplay(this)">
+                            </label>
+                            <span id="file-link-display"></span>
+                        </div>
+                        <button class="btn-upload" id="btn-upload" onclick="handleUpload()" style="margin-top: 10px;">Upload</button>
+                    </div>
+                    
+                    <div id="upload-progress-box" class="progress-container">
+                        <div class="progress-bg"><div class="progress-bar" id="upload-progress-bar"></div></div>
+                        <div class="progress-text" id="upload-progress-text">Uploading...</div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="view-reviews" class="admin-view-section">
+                <h3>Check Reviews</h3>
+                <div id="reviews-nav" class="breadcrumb"></div>
+                <div id="reviews-grid" class="folder-grid"></div>
+            </div>
+
+            <div id="view-requests" class="admin-view-section">
+                <div class="req-header">
+                    <h3>Student Requests</h3>
+                    <button class="refresh-btn" onclick="refreshRequests()" title="Refresh"><i class="fas fa-sync-alt"></i></button>
+                </div>
+                <div class="admin-panel-container">
+                    <div id="requests-list">Loading...</div>
+                </div>
+            </div>
+
+            <div id="view-manage" class="admin-view-section">
+                <h3>Manage Library</h3>
+                <div id="manage-nav" class="breadcrumb"></div>
+                <div id="manage-grid" class="folder-grid"></div>
+            </div>
+            
+            <div id="fab-request" class="fab-btn" onclick="openRequestModal()">
+                <i class="fas fa-lightbulb"></i>
+            </div>
+
+            <div id="quote-ticker-container">
+                <div class="quote-ticker-track" id="quote-track"></div>
+            </div>
+
+            <footer class="app-footer">
+                <a href="privacy.html" target="_blank">Privacy Policy</a>
+                <a href="terms.html" target="_blank">Terms & Conditions</a>
+                <a href="refund.html" target="_blank">Refund Policy</a>
+                <a href="contact.html" target="_blank">Contact Us</a>
+                <span>| &copy; 2025 NotesHub</span>
+            </footer>
+        </div>
+    </div>
+
+    <div id="payment-modal"><div class="modal-box"><i class="fas fa-crown" style="font-size:3rem; color:var(--gold)"></i><h3>Premium Content</h3><input type="text" id="access-key-input" placeholder="Access Key" autocomplete="off"><button class="auth-btn" onclick="verifyPayment()">Unlock</button><p onclick="document.getElementById('payment-modal').style.display='none'" style="cursor:pointer; margin-top:15px; padding:10px;">Close</p></div></div>
+
+    <div id="profile-modal">
+        <div class="modal-box">
+            <h3>Profile</h3>
+            <input type="text" id="prof-name" autocomplete="off">
+            <input type="text" id="prof-email" readonly>
+            <input type="text" id="prof-phone" autocomplete="off">
+            <input type="date" id="prof-dob">
+            <button class="auth-btn" id="btn-update-prof" onclick="updateProfile()">Save</button>
+            <button class="auth-btn" id="btn-delete-acc" onclick="deleteAccount()" style="background:var(--error); margin-top:10px;">Delete Account</button>
+            <p onclick="document.getElementById('profile-modal').style.display='none'" style="cursor:pointer; margin-top:10px; color:var(--error); padding:10px;">Close</p>
+        </div>
+    </div>
+
+    <div id="request-modal"><div class="modal-box"><h3>Request Notes</h3><input type="text" id="req-text" placeholder="Subject Name / Topic" autocomplete="off"><button class="auth-btn" id="btn-req-submit" onclick="submitRequest()">Submit</button><p onclick="document.getElementById('request-modal').style.display='none'" style="cursor:pointer; margin-top:10px; color:var(--error); padding:10px;">Close</p></div></div>
+
+    <div id="notification-modal"><div class="modal-box"><i class="fas fa-check-circle" style="font-size:3rem; color:var(--accent)"></i><h3>Request Fulfilled!</h3><p>An admin has completed your requested notes. Check the library!</p><button class="auth-btn" onclick="closeNotification()">Awesome!</button></div></div>
+
+    <div id="confirm-req-modal"><div class="modal-box"><h3>Complete Request?</h3><p>This will notify the student.</p><button class="auth-btn" onclick="confirmMarkComplete()">Yes, Mark Complete</button><p onclick="document.getElementById('confirm-req-modal').style.display='none'" style="cursor:pointer; margin-top:10px; padding:10px;">Cancel</p></div></div>
+
+    <div id="edit-pdf-modal">
+        <div class="modal-box">
+            <h3>Edit PDF Details</h3>
+            <label style="display:block; text-align:left; margin-bottom:5px; font-weight:bold;">Subject Name</label>
+            <input type="text" id="edit-subject-name" autocomplete="off">
+            <label style="display:block; text-align:left; margin-bottom:5px; font-weight:bold;">Update File (Optional)</label>
+            <input type="file" id="edit-file-input" accept=".pdf" style="margin-bottom: 20px;">
+            
+            <div id="edit-progress-box" class="progress-container">
+                <div class="progress-bg"><div class="progress-bar" id="edit-progress-bar"></div></div>
+                <div class="progress-text" id="edit-progress-text">Updating...</div>
+            </div>
+
+            <button class="auth-btn" id="btn-save-edit" onclick="saveEdit()">Save Changes</button>
+            <p onclick="document.getElementById('edit-pdf-modal').style.display='none'" style="cursor:pointer; margin-top:10px; color:var(--error); padding:10px;">Cancel</p>
+        </div>
+    </div>
+
+    <div id="rate-modal">
+        <div class="modal-box">
+            <h3>Rate this Note</h3>
+            <div class="star-input-group" id="star-group">
+                <i class="fas fa-star star-icon" onclick="setRating(1)"></i><i class="fas fa-star star-icon" onclick="setRating(2)"></i><i class="fas fa-star star-icon" onclick="setRating(3)"></i><i class="fas fa-star star-icon" onclick="setRating(4)"></i><i class="fas fa-star star-icon" onclick="setRating(5)"></i>
+            </div>
+            <textarea id="rate-comment" rows="3" placeholder="Add a comment (optional)"></textarea>
+            <button class="auth-btn" id="btn-rate-submit" onclick="submitRating()">Submit Review</button>
+            <div id="reviews-list-container"></div>
+            <p onclick="document.getElementById('rate-modal').style.display='none'" style="cursor:pointer; margin-top:10px; color:var(--error); padding:10px;">Close</p>
+        </div>
+    </div>
+
+    <div id="admin-reviews-modal">
+        <div class="modal-box" style="text-align:left;">
+            <h3 style="text-align:center;">User Reviews</h3>
+            <div id="admin-reviews-list" style="max-height:300px; overflow-y:auto; margin-top:15px;"></div>
+            <button class="auth-btn" onclick="document.getElementById('admin-reviews-modal').style.display='none'" style="margin-top:15px;">Close</button>
+        </div>
+    </div>
+
+    <div id="pdf-modal">
+        <div class="modal-header">
+            <span id="pdf-title">Viewer</span>
+            
+            <div style="display: flex; gap: 5px; align-items: center; flex-shrink: 0;">
+                <button id="btn-admin-view-reviews" class="text-btn" onclick="openAdminReviews()" style="display:none; background:#3498db; border:none; padding:8px 15px; color:white; border-radius:5px; cursor:pointer;">See Reviews</button>
+                <button onclick="closePDF()" class="text-btn" style="background:var(--error); border:none; padding:8px 15px; color:white; border-radius:5px; cursor:pointer;">Close</button>
+            </div>
+        </div>
+        
+        <div id="floating-zoom-bar">
+            <button onclick="changeZoom(-0.2)" class="zoom-btn" title="Zoom Out">-</button>
+            <span id="zoom-level-text">100%</span>
+            <button onclick="changeZoom(0.2)" class="zoom-btn" title="Zoom In">+</button>
+        </div>
+        
+        <div id="ai-chat-btn" onclick="toggleAiChat()">
+            <i class="fas fa-robot"></i>
+        </div>
+        
+        <div id="ai-chat-window">
+            <div class="chat-header">
+                <span>PDF Bot (Dictionary)</span>
+                <i class="fas fa-times" style="cursor:pointer;" onclick="toggleAiChat()"></i>
+            </div>
+            <div class="chat-messages" id="chat-output">
+                <div class="chat-msg bot">Hi! I can define words for you. Try "Define Gravity".</div>
+            </div>
+            <div class="chat-input-area">
+                <input type="text" id="ai-chat-input" placeholder="Type a word..." onkeypress="if(event.key==='Enter') sendAiMessage()">
+                <i class="fas fa-paper-plane" style="padding:10px; cursor:pointer; color:#6c5ce7;" onclick="sendAiMessage()"></i>
+            </div>
+        </div>
+
+        <div id="pdf-viewer-container"></div>
+    </div>
+
+    <script>
+        const SB_URL = "https://pjypwtvmtmzrpsjzjkzm.supabase.co";
+        const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBqeXB3dHZtdG16cnBzanpqa3ptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY1MDYyMDIsImV4cCI6MjA4MjA4MjIwMn0.5jcl94wLqmgIDgt1WoVrComANToFPZi2vXoY_xm6yxg";
+        const supabaseClient = supabase.createClient(SB_URL, SB_KEY);
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+
+        // INIT EMAILJS (Replace PUBLIC_KEY with yours)
+        emailjs.init("Q3g8u6rULWG7xjn0e"); 
+
+        let isAdmin = false, currentCourseData = [], allDatabaseData = [], currentUserEmail = "", pendingNote = null, userData = null, userIP = "Fetching...";
+        let recentViewed = [];
+        let currentRatingNoteId = null, currentRatingValue = 0, currentPDFNoteId = null;
+        let pendingRequestId = null, editNoteId = null;
+
+        // NEW GLOBAL VARIABLES FOR ZOOM
+        let currentPDFDoc = null;
+        let currentScale = 1.0;
+
+        // AI QUOTES DATABASE
+        const aiQuotes = [
+            "Believe you can and you're halfway there.",
+            "Success is the sum of small efforts, repeated.",
+            "The expert in anything was once a beginner.",
+            "Don't stop until you're proud.",
+            "Focus on progress, not perfection.",
+            "Your future is created by what you do today.",
+            "Study hard, for the well is deep.",
+            "Knowledge is power. Information is liberating.",
+            "Education is the passport to the future.",
+            "Dream big and dare to fail."
+        ];
+
+        // --- AI MODERATION INIT (TensorFlow) ---
+        let toxicityModel = null;
+        const TOXICITY_THRESHOLD = 0.9;
+        
+        // Load the model silently in the background
+        toxicity.load(TOXICITY_THRESHOLD).then(model => {
+            console.log("AI Model Loaded");
+            toxicityModel = model;
+        });
+
+        fetch('https://api.ipify.org?format=json').then(r => r.json()).then(d => userIP = d.ip).catch(e => userIP = "Unknown IP");
+
+        // --- SESSION MANAGEMENT ---
+        function checkSession() {
+            const saved = localStorage.getItem('notesHubUser');
+            if (saved) {
+                const user = JSON.parse(saved);
+                currentUserEmail = user.email;
+                userData = user;
+                // Only "admin@noteshub.com" is admin. You can customize this logic.
+                isAdmin = (user.email === "admin@noteshub.com"); 
+                
+                if (user.theme_preference) applyTheme(user.theme_preference);
+                showToast("Session Restored");
+                launchApp();
+                if (!isAdmin) checkNotifications();
+            }
+        }
+        // Run immediately
+        checkSession();
+
+        // --- NEW MOBILE FUNCTIONS ---
+        function toggleSidebar() {
+            const sb = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebar-overlay');
+            const closeIcon = document.getElementById('sidebar-close-icon');
+            
+            if(window.innerWidth <= 768) {
+                sb.classList.toggle('open');
+                overlay.classList.toggle('active');
+                closeIcon.style.display = sb.classList.contains('open') ? 'block' : 'none';
+            }
+        }
+
+        // --- AUTH & INIT ---
+        function switchAuthView(view) {
+            document.getElementById('login-container').style.display = 'none';
+            document.getElementById('signup-container').style.display = 'none';
+            document.getElementById('forgot-container').style.display = 'none';
+            document.getElementById('reset-container').style.display = 'none';
+            
+            document.getElementById(view + '-container').style.display = 'block';
+        }
+        
+        async function handleLogin() {
+            const email = document.getElementById('login-email').value, pass = document.getElementById('login-pass').value;
+            toggleLoading('btn-login', true, 'Sign In');
+            
+            // Check Database
+            const { data: user } = await supabaseClient.from('app_users').select('*').eq('email', email).eq('password', pass).maybeSingle();
+            
+            // Check Admin Hardcode
+            const isHardcodedAdmin = (email === "admin@noteshub.com" && pass === "@08392000ar");
+
+            if (user || isHardcodedAdmin) {
+                currentUserEmail = email; 
+                isAdmin = isHardcodedAdmin; // Force admin true if credentials match
+                
+                // SINGLE DEVICE CHECK
+                if (!isAdmin && user.session_id && user.last_seen) {
+                    const lastSeenTime = new Date(user.last_seen).getTime();
+                    const now = new Date().getTime();
+                    // If active in last 5 mins (300000ms), BLOCK
+                    if (now - lastSeenTime < 300000) {
+                        showToast("Already logged in on another device. Please log out first.", "error");
+                        toggleLoading('btn-login', false, 'Sign In');
+                        return;
+                    }
+                }
+
+                // Prepare User Object for Storage
+                userData = user || { email: email, name: 'Admin', role: 'admin', theme_preference: 'light' };
+                
+                // Generate New Session ID
+                const newSessionId = Math.random().toString(36).substring(2);
+                if (!isAdmin) {
+                    await supabaseClient.from('app_users').update({ session_id: newSessionId, last_seen: new Date() }).eq('email', email);
+                    userData.session_id = newSessionId;
+                }
+                
+                // SAVE SESSION
+                localStorage.setItem('notesHubUser', JSON.stringify(userData));
+
+                if (user && user.theme_preference) applyTheme(user.theme_preference);
+                
+                showToast(isAdmin ? "Admin Mode Active" : `Welcome back!`);
+                launchApp();
+                if(!isAdmin) checkNotifications();
+            } else { 
+                showToast("Invalid credentials", "error"); 
+            }
+            toggleLoading('btn-login', false, 'Sign In');
+        }
+
+        async function handleSignup() {
+            const email = document.getElementById('sign-email').value, name = document.getElementById('sign-name').value, pass = document.getElementById('sign-pass').value;
+            
+            // Validate Checkbox
+            const agreed = document.getElementById('sign-agree').checked;
+            if(!agreed) {
+                showToast("Please agree to Terms & Conditions", "error");
+                return;
+            }
+
+            toggleLoading('btn-signup', true, 'Join');
+            const { error } = await supabaseClient.from('app_users').insert([
+                { 
+                    email, 
+                    password: pass, 
+                    name, 
+                    theme_preference: 'light', 
+                    phone: document.getElementById('sign-phone').value, 
+                    stream: document.getElementById('sign-stream').value,
+                    agreed_to_terms: true  // Storing approval
+                }
+            ]);
+            toggleLoading('btn-signup', false, 'Join');
+            if(error) showToast("Error signing up", "error"); else { showToast("Success!"); switchAuthView('login'); }
+        }
+
+        // --- FORGOT PASSWORD LOGIC (UPDATED WITH EMAILJS) ---
+        let tempResetEmail = "";
+
+        async function sendResetCode() {
+            const email = document.getElementById('forgot-email').value;
+            if(!email) return showToast("Enter email", "error");
+            
+            toggleLoading('btn-send-code', true, 'Sending...');
+            
+            // Check if user exists
+            const { data: user } = await supabaseClient.from('app_users').select('id, name').eq('email', email).maybeSingle();
+            
+            if(!user) {
+                setTimeout(() => { toggleLoading('btn-send-code', false, 'Send Code'); showToast("User not found", "error"); }, 1000);
+                return;
+            }
+
+            // Generate 6 digit code
+            const code = Math.floor(100000 + Math.random() * 900000).toString();
+            
+            // Save to DB
+            const { error } = await supabaseClient.from('app_users').update({ reset_token: code }).eq('email', email);
+            
+            if(!error) {
+                tempResetEmail = email;
+                
+                // --- SEND ACTUAL EMAIL ---
+                // Setup: Create template in EmailJS with {{to_name}} and {{reset_code}}
+                const templateParams = {
+                    email: email,
+                    to_name: user.name || "User",
+                    reset_code: code
+                };
+
+                // REPLACE 'YOUR_SERVICE_ID' and 'YOUR_TEMPLATE_ID' with actual values from EmailJS dashboard
+                emailjs.send('service_hebypx4', 'template_caaosnb', templateParams)
+                    .then(function() {
+                        toggleLoading('btn-send-code', false, 'Send Code');
+                        showToast("Code sent to email!");
+                        switchAuthView('reset');
+                    }, function(error) {
+                        toggleLoading('btn-send-code', false, 'Send Code');
+                        console.error('FAILED...', error);
+                        // Fallback if keys are missing during development
+                        alert(`(Dev Mode) Email Service Not Configured.\nCode: ${code}\n\nAdd EmailJS keys in code to send real emails.`);
+                        switchAuthView('reset');
+                    });
+            } else {
+                toggleLoading('btn-send-code', false, 'Send Code');
+                showToast("System error", "error");
+            }
+        }
+
+        async function verifyAndReset() {
+            const code = document.getElementById('reset-code').value;
+            const newPass = document.getElementById('new-password').value;
+            
+            if(!code || !newPass) return showToast("Fill all fields", "error");
+            
+            toggleLoading('btn-reset-pass', true, 'Updating...');
+            
+            // Verify Code
+            const { data: user } = await supabaseClient.from('app_users').select('id').eq('email', tempResetEmail).eq('reset_token', code).maybeSingle();
+            
+            if(user) {
+                // Update Password & Clear Token
+                const { error } = await supabaseClient.from('app_users').update({ password: newPass, reset_token: null }).eq('id', user.id);
+                
+                if(!error) {
+                    showToast("Password Updated!");
+                    switchAuthView('login');
+                } else {
+                    showToast("Update failed", "error");
+                }
+            } else {
+                showToast("Invalid Code", "error");
+            }
+            toggleLoading('btn-reset-pass', false, 'Update Password');
+        }
+
+        function launchApp() {
+            document.getElementById('auth-screen').style.display = 'none';
+            document.getElementById('app-container').style.display = 'flex';
+            
+            setupRealtimeSubscriptions(); // ENABLE REALTIME
+
+            init();
+            fetchUserHistory();
+            
+            if(isAdmin) {
+                // Setup Admin UI
+                document.getElementById('course-list').style.display = 'none';
+                document.getElementById('admin-sidebar-links').style.display = 'block';
+                // Only show indicator on desktop
+                if(window.innerWidth > 768) document.getElementById('admin-indicator').style.display = 'block';
+                document.getElementById('fab-request').style.display = 'none';
+                document.getElementById('student-view-container').style.display = 'none';
+                document.getElementById('recent-view-bar').style.display = 'none'; 
+                
+                // HIDE TICKER FOR ADMIN
+                document.getElementById('quote-ticker-container').style.display = 'none';
+
+                // Default to Upload tab
+                switchAdminTab('upload', document.querySelector('#admin-sidebar-links .course-btn'));
+                updateRequestCount(); // Update badge on load
+            } else {
+                // Setup Student UI
+                document.getElementById('student-view-container').style.display = 'block';
+                document.querySelectorAll('.admin-view-section').forEach(el => el.classList.remove('active'));
+                
+                startAiTicker(); // Start Ticker only for users
+                setupDraggableBot(); // Enable drag
+                
+                // START SESSION HEARTBEAT
+                setInterval(async () => {
+                    if (currentUserEmail && !isAdmin) {
+                         await supabaseClient.from('app_users').update({ last_seen: new Date() }).eq('email', currentUserEmail);
+                    }
+                }, 60000); // Every 1 min
+            }
+        }
+
+        async function logout() { 
+            if (!isAdmin && currentUserEmail) {
+                await supabaseClient.from('app_users').update({ session_id: null }).eq('email', currentUserEmail);
+            }
+            localStorage.removeItem('notesHubUser'); // Clear Session
+            location.reload(); 
+        }
+
+        // --- AI & CONTENT MODERATION ---
+        
+        function startAiTicker() {
+            const track = document.getElementById('quote-track');
+            // Duplicate quotes for seamless loop
+            const content = aiQuotes.map(q => `<div class="quote-card"><i class="fas fa-robot"></i> ${q}</div>`).join('') +
+                            aiQuotes.map(q => `<div class="quote-card"><i class="fas fa-robot"></i> ${q}</div>`).join('');
+            track.innerHTML = content;
+        }
+
+        async function analyzeTextSafety(text) {
+            // If model is not loaded yet, wait for it
+            if (!toxicityModel) {
+                 console.warn("AI Model loading, please wait..."); 
+                 // Try waiting briefly
+                 await new Promise(r => setTimeout(r, 2000));
+                 if(!toxicityModel) return true; // Fail safe if still not loaded
+            }
+            
+            try {
+                // Classify the text
+                const predictions = await toxicityModel.classify([text]);
+                
+                // Check if any prediction is a match (probability > threshold)
+                // We typically care about: insult, obscenity, severe_toxicity, sexual_explicit, threat, toxicity
+                const isToxic = predictions.some(p => p.results[0].match === true);
+                
+                return !isToxic; // Return true if SAFE
+            } catch (err) {
+                console.error("AI Analysis Failed:", err);
+                return true; // Fail open
+            }
+        }
+
+        // --- AI BOT LOGIC (Dictionary + Auto-Correct) ---
+        function toggleAiChat() {
+            // Prevent toggle if dragging just finished
+            if(isDragging) return;
+
+            const chat = document.getElementById('ai-chat-window');
+            const btn = document.getElementById('ai-chat-btn');
+            
+            // Reposition window near button
+            const btnRect = btn.getBoundingClientRect();
+            // Ensure window stays within screen bounds (handled in drag logic, but good init)
+            
+            if(chat.style.display === 'flex') {
+                chat.style.display = 'none';
+                btn.innerHTML = '<i class="fas fa-robot"></i>';
+            } else {
+                chat.style.display = 'flex';
+                btn.innerHTML = '<i class="fas fa-chevron-down"></i>';
+                // Sync position immediately
+                chat.style.right = btn.style.right;
+                chat.style.bottom = (parseInt(btn.style.bottom) + 70) + "px";
+                
+                const output = document.getElementById('chat-output');
+                output.scrollTop = output.scrollHeight;
+            }
+        }
+
+        async function sendAiMessage() {
+            const input = document.getElementById('ai-chat-input');
+            const output = document.getElementById('chat-output');
+            const text = input.value.trim();
+            if(!text) return;
+
+            // User Msg
+            output.innerHTML += `<div class="chat-msg user">${text}</div>`;
+            input.value = "";
+            output.scrollTop = output.scrollHeight;
+
+            // Extract keyword (last word or full phrase cleansing)
+            let word = text.replace(/^(what is|define|meaning of|explain)\s+/i, "");
+            word = word.replace(/[^a-zA-Z\s]/g, "").trim();
+            if(word.includes(" ")) word = word.split(" ").pop(); // Fallback to last word
+
+            output.innerHTML += `<div class="chat-msg bot"><span class="spinner"></span> Searching...</div>`;
+            output.scrollTop = output.scrollHeight;
+
+            try {
+                // 1. Try Direct Dictionary
+                let response = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + word);
+                
+                // 2. If Failed, Try Auto-Correct (Datamuse)
+                if (!response.ok) {
+                    const suggestion = await getSpellingSuggestion(word);
+                    if (suggestion) {
+                        output.lastElementChild.remove();
+                        output.innerHTML += `<div class="chat-msg bot"><em>(assuming you meant <strong>${suggestion}</strong>)</em></div>`;
+                        word = suggestion;
+                        response = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + word);
+                    }
+                }
+
+                const data = await response.json();
+                
+                // Remove loading msg if it still exists (it might have been removed by auto-correct step)
+                if (output.innerHTML.includes("Searching...")) output.lastElementChild.remove();
+
+                if(Array.isArray(data)) {
+                    const def = data[0].meanings[0].definitions[0].definition;
+                    output.innerHTML += `<div class="chat-msg bot"><strong>${data[0].word}</strong>: ${def}</div>`;
+                } else {
+                    output.innerHTML += `<div class="chat-msg bot">Sorry, I couldn't define "${word}". Try a simpler keyword.</div>`;
+                }
+            } catch(e) {
+                 if (output.innerHTML.includes("Searching...")) output.lastElementChild.remove();
+                 output.innerHTML += `<div class="chat-msg bot">Network error. Check connection.</div>`;
+            }
+            output.scrollTop = output.scrollHeight;
+        }
+
+        async function getSpellingSuggestion(misspelledWord) {
+            try {
+                const res = await fetch(`https://api.datamuse.com/words?sp=${misspelledWord}&max=1`);
+                const data = await res.json();
+                if (data.length > 0) return data[0].word;
+                return null;
+            } catch (e) { return null; }
+        }
+
+        // --- DRAG FUNCTIONALITY FOR BOT & WINDOW ---
+        let isDragging = false;
+        function setupDraggableBot() {
+            const btn = document.getElementById('ai-chat-btn');
+            const win = document.getElementById('ai-chat-window');
+            let isDown = false;
+            let startX, startY, initialRight, initialBottom;
+            
+            function handleStart(clientX, clientY) {
+                isDown = true;
+                isDragging = false;
+                startX = clientX;
+                startY = clientY;
+                
+                const rect = btn.getBoundingClientRect();
+                initialRight = window.innerWidth - rect.right;
+                initialBottom = window.innerHeight - rect.bottom;
+            }
+
+            function handleMove(clientX, clientY) {
+                if(!isDown) return;
+                const dx = startX - clientX;
+                const dy = startY - clientY;
+                
+                if(Math.abs(dx) > 5 || Math.abs(dy) > 5) isDragging = true;
+                
+                // New Positions
+                let newRight = initialRight + dx;
+                let newBottom = initialBottom + dy;
+                
+                // BOUNDARY LOGIC
+                const btnWidth = btn.offsetWidth;
+                const btnHeight = btn.offsetHeight;
+                const winWidth = window.innerWidth;
+                const winHeight = window.innerHeight;
+
+                // Constraint: Right
+                if (newRight < 0) newRight = 0;
+                if (newRight > winWidth - btnWidth) newRight = winWidth - btnWidth;
+
+                // Constraint: Bottom
+                if (newBottom < 0) newBottom = 0;
+                if (newBottom > winHeight - btnHeight) newBottom = winHeight - btnHeight;
+                
+                // Update Button
+                btn.style.right = newRight + 'px';
+                btn.style.bottom = newBottom + 'px';
+                
+                // Update Window if open (Sticky behavior)
+                if (win.style.display === 'flex') {
+                    win.style.right = newRight + 'px';
+                    // Place window above button (offset 70px)
+                    // If near top, push below button instead
+                    if (newBottom > winHeight / 2) {
+                        win.style.bottom = (newBottom - 410) + 'px'; // Below
+                    } else {
+                        win.style.bottom = (newBottom + 70) + 'px'; // Above
+                    }
+                }
+            }
+
+            // Mouse Events
+            btn.addEventListener('mousedown', e => { handleStart(e.clientX, e.clientY); e.preventDefault(); });
+            document.addEventListener('mousemove', e => handleMove(e.clientX, e.clientY));
+            document.addEventListener('mouseup', () => { isDown = false; });
+
+            // Touch Events
+            btn.addEventListener('touchstart', e => { handleStart(e.touches[0].clientX, e.touches[0].clientY); }, {passive: false});
+            btn.addEventListener('touchmove', e => { 
+                handleMove(e.touches[0].clientX, e.touches[0].clientY); 
+                e.preventDefault(); 
+            }, {passive: false});
+            btn.addEventListener('touchend', () => { isDown = false; });
+        }
+
+        // --- REALTIME SUBSCRIPTIONS ---
+        function setupRealtimeSubscriptions() {
+            // Subscribe to content changes (Notes)
+            supabaseClient.channel('public:notes')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, (payload) => {
+                    // When any note changes, refresh local data
+                    init().then(() => {
+                        // Admin Logic
+                        if(isAdmin && document.getElementById('view-manage').classList.contains('active')) {
+                             renderHierarchy('manage', 'course');
+                        }
+                        
+                        // User Logic
+                        if(!isAdmin) {
+                            const currentCourse = document.getElementById('current-course').innerText;
+                            if (currentCourse === "Library") return;
+
+                            const courseStillExists = allDatabaseData.some(n => n.course === currentCourse);
+
+                            if (courseStillExists) {
+                                const activeBtn = Array.from(document.querySelectorAll('.course-btn')).find(b => b.innerText === currentCourse);
+                                if(activeBtn) loadCourseContent(currentCourse, activeBtn);
+                            } else {
+                                // Course is gone! Reset to Home
+                                document.getElementById('current-course').innerText = "Library";
+                                document.getElementById('tabs-bar').innerHTML = "";
+                                document.getElementById('subject-grid').innerHTML = "";
+                                document.querySelectorAll('.course-btn').forEach(b => b.classList.remove('active'));
+                                showToast("Course content updated", "info");
+                            }
+                        }
+                    });
+                })
+                .subscribe();
+
+            // Subscribe to Reviews (Ratings)
+            supabaseClient.channel('public:ratings')
+                .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ratings' }, (payload) => {
+                    if(isAdmin && currentPDFNoteId === payload.new.note_id) {
+                        openAdminReviews(); // Re-fetch and display
+                    }
+                })
+                .subscribe();
+
+            // NEW: Requests listener
+            supabaseClient.channel('public:requests')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, (payload) => {
+                    if(isAdmin) {
+                        // Check if requests tab is active OR just refresh anyway to be safe
+                        loadAdminRequests(); 
+                        
+                        if(payload.eventType === 'INSERT') {
+                             showToast("New Request Received!", "info");
+                        }
+                    }
+                })
+                .subscribe();
+        }
+
+        // --- ADMIN NAVIGATION ---
+        function switchAdminTab(tabName, btn) {
+            // Update Sidebar
+            const links = document.querySelectorAll('#admin-sidebar-links .course-btn');
+            links.forEach(b => b.classList.remove('active'));
+            if(btn) btn.classList.add('active');
+            else if(links.length > 0 && tabName === 'requests') links[2].classList.add('active');
+
+            // Update Main Content
+            document.querySelectorAll('.admin-view-section').forEach(el => el.classList.remove('active'));
+            document.getElementById(`view-${tabName}`).classList.add('active');
+            
+            // Hide Search for Upload/Requests views
+            const search = document.getElementById('main-search');
+            if(tabName === 'upload' || tabName === 'requests') search.style.visibility = 'hidden';
+            else search.style.visibility = 'visible';
+
+            // Refresh data if needed
+            if(tabName === 'requests') loadAdminRequests();
+            if(tabName === 'reviews') renderHierarchy('reviews', 'course');
+            if(tabName === 'manage') renderHierarchy('manage', 'course');
+        }
+
+        // --- HIERARCHY NAVIGATION (Reviews & Manage) ---
+        // Levels: course -> year -> subject -> files
+        function renderHierarchy(type, level, filter = {}) {
+            const gridId = type === 'reviews' ? 'reviews-grid' : 'manage-grid';
+            const navId = type === 'reviews' ? 'reviews-nav' : 'manage-nav';
+            const grid = document.getElementById(gridId);
+            const nav = document.getElementById(navId);
+            
+            grid.innerHTML = "";
+            let html = "";
+            
+            // Breadcrumbs
+            let bread = `<span onclick="renderHierarchy('${type}', 'course')">Courses</span>`;
+            if(level !== 'course') bread += ` > <span onclick="renderHierarchy('${type}', 'year', {c:'${filter.c}'})">${filter.c}</span>`;
+            if(level === 'subject' || level === 'files') bread += ` > <span onclick="renderHierarchy('${type}', 'subject', {c:'${filter.c}', y:'${filter.y}'})">${filter.y}</span>`;
+            if(level === 'files') bread += ` > ${filter.s}`;
+            nav.innerHTML = bread;
+
+            if(level === 'course') {
+                const courses = [...new Set(allDatabaseData.map(d => d.course))];
+                courses.forEach(c => {
+                    html += `<div class="folder-card" onclick="renderHierarchy('${type}', 'year', {c:'${c}'})"><div class="folder-icon"><i class="fas fa-folder"></i></div>${c}</div>`;
+                });
+            } 
+            else if (level === 'year') {
+                const years = [...new Set(allDatabaseData.filter(d => d.course === filter.c).map(d => d.year))];
+                years.forEach(y => {
+                    html += `<div class="folder-card" onclick="renderHierarchy('${type}', 'subject', {c:'${filter.c}', y:'${y}'})"><div class="folder-icon"><i class="fas fa-folder-open"></i></div>${y}</div>`;
+                });
+            }
+            else if (level === 'subject') {
+                const subs = [...new Set(allDatabaseData.filter(d => d.course === filter.c && d.year === filter.y).map(d => d.subject))];
+                subs.forEach(s => {
+                    html += `<div class="folder-card" onclick="renderHierarchy('${type}', 'files', {c:'${filter.c}', y:'${filter.y}', s:'${s}'})"><div class="folder-icon"><i class="fas fa-book"></i></div>${s}</div>`;
+                });
+            }
+            else if (level === 'files') {
+                const files = allDatabaseData.filter(d => d.course === filter.c && d.year === filter.y && d.subject === filter.s);
+                files.forEach(f => {
+                    if(type === 'reviews') {
+                        // FIXED: Open Reviews DIRECTLY (no checkAccess/PDF open)
+                        html += `<div class="folder-card" onclick="openAdminReviewsDirect(${f.id})"><div class="folder-icon"><i class="fas fa-file-pdf" style="color:#e74c3c"></i></div>${f.subject}<br><small style="color:#f1c40f">Click for Reviews</small></div>`;
+                    } else {
+                        // Manage View
+                        html += `
+                        <div class="subject-card" style="position:relative;">
+                            <div class="delete-btn" style="display:block" onclick="handleDelete(event, ${f.id}, '${f.file_url}')"><i class="fas fa-trash"></i></div>
+                            <div class="edit-btn" style="display:block" onclick="openEditModal(${f.id}, '${f.subject}')"><i class="fas fa-edit"></i></div>
+                            <i class="fas fa-file-pdf"></i><br><strong>${f.subject}</strong>
+                        </div>`;
+                    }
+                });
+            }
+            grid.innerHTML = html || "<p>No items found.</p>";
+        }
+
+        // --- MANAGE: EDIT PDF ---
+        function openEditModal(id, currentName) {
+            editNoteId = id;
+            document.getElementById('edit-subject-name').value = currentName;
+            document.getElementById('edit-file-input').value = ""; 
+            document.getElementById('edit-progress-box').style.display = 'none';
+            document.getElementById('edit-pdf-modal').style.display = 'flex';
+        }
+
+        async function saveEdit() {
+            const newName = document.getElementById('edit-subject-name').value;
+            const newFile = document.getElementById('edit-file-input').files[0];
+            
+            if(!newName) return showToast("Name required", "error");
+            
+            // Progress Bar Init
+            const pBox = document.getElementById('edit-progress-box');
+            const pBar = document.getElementById('edit-progress-bar');
+            const pText = document.getElementById('edit-progress-text');
+            pBox.style.display = 'block'; pBar.style.width = '20%'; pText.innerText = 'Starting...';
+            toggleLoading('btn-save-edit', true, 'Saving...');
+
+            let updateData = { subject: newName };
+
+            if(newFile) {
+                pBar.style.width = '50%'; pText.innerText = 'Uploading new file...';
+                const name = `${Date.now()}.pdf`;
+                const { error: upErr } = await supabaseClient.storage.from('pdfs').upload(name, newFile);
+                if(upErr) { toggleLoading('btn-save-edit', false, 'Save'); pBox.style.display = 'none'; return showToast("Upload Failed", "error"); }
+                const { data: urlData } = supabaseClient.storage.from('pdfs').getPublicUrl(name);
+                updateData.file_url = urlData.publicUrl;
+            }
+
+            pBar.style.width = '80%'; pText.innerText = 'Updating database...';
+            const { error } = await supabaseClient.from('notes').update(updateData).eq('id', editNoteId);
+            
+            toggleLoading('btn-save-edit', false, 'Save Changes');
+            if(!error) {
+                pBar.style.width = '100%'; pText.innerText = 'Complete!';
+                setTimeout(() => {
+                    showToast("Updated Successfully!");
+                    document.getElementById('edit-pdf-modal').style.display = 'none';
+                    pBox.style.display = 'none';
+                    init().then(() => renderHierarchy('manage', 'course'));
+                }, 800);
+            } else { pBox.style.display = 'none'; showToast("Update Failed", "error"); }
+        }
+
+        // --- ADMIN: REQUESTS ---
+        async function loadAdminRequests() {
+            document.getElementById('requests-list').innerHTML = '<span class="spinner"></span> Loading...';
+            const { data } = await supabaseClient.from('requests').select('*').eq('status', 'pending').order('created_at', { ascending: false });
+            const list = document.getElementById('requests-list');
+            list.innerHTML = "";
+            if(!data || data.length === 0) { list.innerHTML = "<p>No pending requests.</p>"; updateRequestCount(); return; }
+            data.forEach(req => {
+                list.innerHTML += `
+                    <div class="req-item">
+                        <div style="flex:1; padding-right:10px;"><strong>${req.request_text}</strong><br><small style="word-break:break-all;">${req.user_email}</small></div>
+                        <i class="fas fa-check-circle req-check" title="Mark Completed" onclick="askMarkComplete(${req.id})"></i>
+                    </div>`;
+            });
+            updateRequestCount();
+        }
+        
+        async function refreshRequests() {
+             showToast("Refreshing requests...", "info");
+             loadAdminRequests();
+        }
+
+        async function updateRequestCount() {
+            const { count } = await supabaseClient.from('requests').select('*', { count: 'exact', head: true }).eq('status', 'pending');
+            const badge = document.getElementById('req-badge');
+            if(count > 0) {
+                badge.style.display = 'inline-block';
+                badge.innerText = count;
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+
+        function askMarkComplete(id) {
+            pendingRequestId = id;
+            document.getElementById('confirm-req-modal').style.display = 'flex';
+        }
+
+        async function confirmMarkComplete() {
+            document.getElementById('confirm-req-modal').style.display = 'none';
+            const { error } = await supabaseClient.from('requests').update({ status: 'completed' }).eq('id', pendingRequestId);
+            if(!error) { 
+                showToast("Marked Complete"); 
+                loadAdminRequests(); 
+                // updateRequestCount is called inside loadAdminRequests
+            } else showToast("Error", "error");
+        }
+
+        // --- NOTIFICATIONS (USER SIDE) ---
+        async function checkNotifications() {
+            const { data } = await supabaseClient.from('requests').select('*').eq('user_email', currentUserEmail).eq('status', 'completed').eq('notification_seen', false);
+            if(data && data.length > 0) document.getElementById('notification-modal').style.display = 'flex';
+        }
+        async function closeNotification() {
+            document.getElementById('notification-modal').style.display = 'none';
+            await supabaseClient.from('requests').update({ notification_seen: true }).eq('user_email', currentUserEmail).eq('status', 'completed');
+        }
+
+        // --- REQUESTS (USER SIDE) ---
+        function openRequestModal() { document.getElementById('req-text').value = ""; document.getElementById('request-modal').style.display = 'flex'; }
+        async function submitRequest() {
+            const text = document.getElementById('req-text').value; if(!text) return;
+            toggleLoading('btn-req-submit', true, 'Sending...');
+            
+            // AI CHECK
+            toggleLoading('btn-req-submit', true, 'AI Analyzing...');
+            const isSafe = await analyzeTextSafety(text);
+            if (!isSafe) {
+                toggleLoading('btn-req-submit', false, 'Submit');
+                showToast("AI Detection: Please remove offensive language.", "error");
+                return;
+            }
+            
+            const { error } = await supabaseClient.from('requests').insert([{ user_email: currentUserEmail, request_text: text, status: 'pending' }]);
+            toggleLoading('btn-req-submit', false, 'Submit');
+            if(!error) { showToast("Request Sent!"); document.getElementById('request-modal').style.display = 'none'; }
+        }
+
+        // --- RATINGS & REVIEWS ---
+        async function openRateModal(noteId) {
+            const container = document.getElementById('reviews-list-container');
+            container.innerHTML = '<span class="spinner"></span> Loading reviews...';
+            const { data: reviews } = await supabaseClient.from('ratings').select('*').eq('note_id', noteId).order('created_at', {ascending: false});
+            container.innerHTML = "";
+            if(reviews && reviews.length > 0) { reviews.forEach(r => { container.innerHTML += `<div class="review-item"><div class="review-header"><span>${r.user_name || 'Anonymous'}</span><span style="color:var(--gold)">${r.rating} <i class="fas fa-star"></i></span></div><div>${r.comment || ''}</div></div>`; }); } 
+            else { container.innerHTML = "<p style='color:#888;'>No reviews yet.</p>"; }
+            if(isAdmin) return; 
+            currentRatingNoteId = noteId; currentRatingValue = 0; updateStarVisuals(0);
+            document.getElementById('rate-comment').value = ""; document.getElementById('rate-modal').style.display = 'flex';
+        }
+
+        function openAdminReviewsDirect(id) { currentPDFNoteId = id; openAdminReviews(); }
+        async function openAdminReviews() {
+            if(!currentPDFNoteId) return;
+            const { data: reviews } = await supabaseClient.from('ratings').select('*').eq('note_id', currentPDFNoteId).order('created_at', {ascending: false});
+            const list = document.getElementById('admin-reviews-list'); list.innerHTML = "";
+            if(reviews && reviews.length > 0) { reviews.forEach(r => { list.innerHTML += `<div class="review-item"><div class="review-header"><span>${r.user_name || r.user_email}</span><span style="color:var(--gold)">${r.rating} <i class="fas fa-star"></i></span></div><div style="color:var(--text)">${r.comment || 'No comment'}</div></div>`; }); } 
+            else { list.innerHTML = "<p>No reviews.</p>"; }
+            document.getElementById('admin-reviews-modal').style.display = 'flex';
+        }
+
+        function setRating(val) { currentRatingValue = val; updateStarVisuals(val); }
+        function updateStarVisuals(val) { document.querySelectorAll('#star-group .star-icon').forEach((s, idx) => { if(idx < val) s.classList.add('active'); else s.classList.remove('active'); }); }
+        
+        async function submitRating() {
+            if(currentRatingValue === 0) return showToast("Select stars", "error");
+            const comment = document.getElementById('rate-comment').value;
+
+            // AI CHECK
+            toggleLoading('btn-rate-submit', true, 'AI Analyzing...');
+            const isSafe = await analyzeTextSafety(comment);
+            if (!isSafe) {
+                toggleLoading('btn-rate-submit', false, 'Submit Review');
+                showToast("AI Detection: Respectful language only.", "error");
+                return;
+            }
+
+            toggleLoading('btn-rate-submit', true, 'Posting...');
+            const { error } = await supabaseClient.from('ratings').insert([{ note_id: currentRatingNoteId, user_email: currentUserEmail, user_name: userData?.name || "User", rating: currentRatingValue, comment: comment }]);
+            toggleLoading('btn-rate-submit', false, 'Submit');
+            if(!error) { showToast("Review Added!"); document.getElementById('rate-modal').style.display = 'none'; updateCardRatingDisplay(currentRatingNoteId); } else showToast("Error", "error");
+        }
+
+        async function updateCardRatingDisplay(noteId) {
+            const { data } = await supabaseClient.from('ratings').select('rating').eq('note_id', noteId);
+            if(data && data.length > 0) {
+                const avg = (data.reduce((a, b) => a + b.rating, 0) / data.length).toFixed(1);
+                const el = document.getElementById(`rating-${noteId}`);
+                if(el) el.innerHTML = `<i class="fas fa-star"></i> ${avg} (${data.length})`;
+            }
+        }
+
+        // --- CORE GRID LOGIC ---
+        function renderGrid(notes) {
+            const grid = document.getElementById('subject-grid'); grid.innerHTML = "";
+            notes?.forEach(n => {
+                const card = document.createElement('div'); card.className = 'subject-card';
+                const ratingHtml = isAdmin ? '' : `<div class="card-rating-display" id="rating-${n.id}" onclick="event.stopPropagation(); openRateModal(${n.id})"><i class="far fa-star"></i> Rate</div>`;
+                card.innerHTML = `${n.tag ? `<div class="tag-badge">${n.tag}</div>` : ""} <i class="fas fa-file-pdf"></i><br><strong>${n.subject}</strong>${ratingHtml}`;
+                card.onclick = () => checkAccess(n);
+                grid.appendChild(card);
+                if(!isAdmin) updateCardRatingDisplay(n.id);
+            });
+        }
+
+        // --- PDF ENGINE ---
+        function checkAccess(note) {
+            if(isAdmin) renderPDF(note.file_url, note.subject, note);
+            else { pendingNote = note; document.getElementById('payment-modal').style.display='flex'; }
+        }
+        function verifyPayment() {
+            if(document.getElementById('access-key-input').value === "PAY123") { showToast("Access Granted!"); document.getElementById('payment-modal').style.display = 'none'; renderPDF(pendingNote.file_url, pendingNote.subject, pendingNote); } else showToast("Invalid Key", "error");
+        }
+        
+        // REFACTORED PDF RENDER LOGIC FOR ZOOM
+        async function renderPDF(url, title, noteObject) {
+            // HIDE TICKER WHEN PDF IS OPEN
+            document.getElementById('quote-ticker-container').style.display = 'none';
+            document.getElementById('fab-request').style.display = 'none'; // Hide request bulb
+
+            document.getElementById('pdf-title').innerText = title; 
+            document.getElementById('pdf-modal').style.display = "flex";
+            currentPDFNoteId = noteObject ? noteObject.id : null;
+            
+            document.getElementById('btn-admin-view-reviews').style.display = isAdmin ? 'block' : 'none';
+            
+            const container = document.getElementById('pdf-viewer-container'); 
+            container.innerHTML = '<div style="color:white;"><span class="spinner"></span> Loading PDF...</div>';
+            
+            if(noteObject) addToRecent(noteObject.id);
+            
+            try {
+                // Load the Document once
+                currentPDFDoc = await pdfjsLib.getDocument(url).promise;
+                
+                // Set initial scale to fit width
+                const containerWidth = container.clientWidth - 40; // padding
+                const page = await currentPDFDoc.getPage(1);
+                const viewport = page.getViewport({ scale: 1.0 });
+                
+                // Calculate fit scale
+                currentScale = parseFloat((containerWidth / viewport.width).toFixed(2));
+                if(currentScale > 1.5) currentScale = 1.0; // Don't overzoom small docs
+                
+                updateZoomText(); 
+                
+                // Draw pages
+                renderPages();
+
+            } catch (e) { 
+                console.error(e); 
+                showToast("Render Error", "error"); 
+            }
+        }
+
+        async function renderPages() {
+            if(!currentPDFDoc) return;
+            const container = document.getElementById('pdf-viewer-container');
+            container.innerHTML = ""; // Clear current pages
+            
+            const watermarkText = `${userData?.name || 'Admin'} | ${userIP} | ${new Date().toLocaleDateString()}`;
+            
+            for (let i = 1; i <= currentPDFDoc.numPages; i++) {
+                const page = await currentPDFDoc.getPage(i);
+                const viewport = page.getViewport({ scale: currentScale });
+                
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                
+                await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+                
+                // Apply Watermark
+                ctx.save();
+                ctx.font = "bold 40px Arial";
+                ctx.fillStyle = "rgba(180, 180, 180, 0.35)";
+                ctx.textAlign = "center";
+                ctx.translate(viewport.width/2, viewport.height/2);
+                ctx.rotate(-45 * Math.PI / 180);
+                for(let j=-3; j<=3; j++) ctx.fillText(watermarkText, 0, j*160);
+                ctx.restore();
+                
+                container.appendChild(canvas);
+            }
+        }
+
+        function changeZoom(delta) {
+            if(!currentPDFDoc) return;
+            const newScale = currentScale + delta;
+            // Limit zoom levels (min 0.2, max 5.0)
+            if(newScale < 0.2 || newScale > 5.0) return;
+            
+            currentScale = parseFloat(newScale.toFixed(2));
+            updateZoomText();
+            renderPages(); 
+        }
+        
+        function updateZoomText() {
+            document.getElementById('zoom-level-text').innerText = Math.round(currentScale * 100) + "%";
+        }
+
+        function closePDF() { 
+            document.getElementById('pdf-modal').style.display = 'none'; 
+            document.getElementById('pdf-viewer-container').innerHTML = ''; 
+            currentPDFDoc = null; // Clear memory
+            
+            // SHOW TICKER AGAIN IF NOT ADMIN
+            if(!isAdmin) {
+                document.getElementById('quote-ticker-container').style.display = 'flex';
+                document.getElementById('fab-request').style.display = 'flex';
+            }
+        }
+
+        // --- DATABASE RECENTLY VIEWED (User-Specific) ---
+        async function fetchUserHistory() {
+            if(isAdmin || !currentUserEmail) return;
+            const { data, error } = await supabaseClient.from('user_history').select('note_id, notes(id, subject)').eq('user_email', currentUserEmail).order('viewed_at', { ascending: false });
+            if(data) {
+                const unique = []; const map = new Map();
+                for (const item of data) { if (item.notes && !map.has(item.note_id)) { map.set(item.note_id, true); unique.push({ id: item.notes.id, subject: item.notes.subject }); } }
+                recentViewed = unique.slice(0, 3); renderRecentBar();
+            }
+        }
+        async function addToRecent(noteId) { if(isAdmin || !currentUserEmail) return; await supabaseClient.from('user_history').insert([{ user_email: currentUserEmail, note_id: noteId }]); fetchUserHistory(); }
+        function renderRecentBar() {
+            const bar = document.getElementById('recent-view-bar'); const grid = document.getElementById('recent-grid');
+            if(isAdmin || recentViewed.length === 0) { bar.style.display = 'none'; return; }
+            bar.style.display = 'flex'; grid.innerHTML = recentViewed.map(n => `<div class="recent-card" onclick="openNoteFromRecent(${n.id})"><i class="fas fa-history" style="color:var(--accent)"></i> ${n.subject}</div>`).join('');
+        }
+        function openNoteFromRecent(id) { const note = allDatabaseData.find(n => n.id === id); if(note) checkAccess(note); }
+
+        // --- GENERIC FUNCTIONS ---
+        async function handleUpload() {
+            const file = document.getElementById('adm-file').files[0], c = document.getElementById('adm-course').value, y = document.getElementById('adm-year').value, s = document.getElementById('adm-subject').value, t = document.getElementById('adm-tag').value;
+            if(!file || !c || !y || !s) return showToast("Missing Fields!", "error");
+            
+            const pBox = document.getElementById('upload-progress-box');
+            const pBar = document.getElementById('upload-progress-bar');
+            const pText = document.getElementById('upload-progress-text');
+            pBox.style.display = 'block'; pBar.style.width = '20%'; pText.innerText = 'Starting...';
+            toggleLoading('btn-upload', true, 'Upload');
+            
+            pBar.style.width = '50%'; pText.innerText = 'Uploading PDF...';
+            const name = `${Date.now()}.pdf`;
+            const { error: upErr } = await supabaseClient.storage.from('pdfs').upload(name, file);
+            if(upErr) { toggleLoading('btn-upload', false, 'Upload'); pBox.style.display = 'none'; return showToast("Upload Fail", "error"); }
+            
+            pBar.style.width = '80%'; pText.innerText = 'Saving Details...';
+            const { data: urlData } = supabaseClient.storage.from('pdfs').getPublicUrl(name);
+            const { error: dbErr } = await supabaseClient.from('notes').insert([{ course: c, year: y, subject: s, tag: t, file_url: urlData.publicUrl }]);
+            
+            if(!dbErr) { 
+                pBar.style.width = '100%'; pText.innerText = 'Done!';
+                setTimeout(() => {
+                    showToast("Published!"); 
+                    document.getElementById('adm-file').value = ""; document.getElementById('file-link-display').innerText = "";
+                    document.getElementById('adm-course').value = ""; document.getElementById('adm-year').value = "";
+                    document.getElementById('adm-subject').value = ""; document.getElementById('adm-tag').value = "";
+                    pBox.style.display = 'none'; init(); 
+                }, 800);
+            }
+            toggleLoading('btn-upload', false, 'Upload');
+        }
+
+        async function handleDelete(e, id, url) {
+             e.stopPropagation(); if(!confirm("Delete?")) return;
+             const fileName = decodeURIComponent(url.split('?')[0].split('/').pop());
+             await supabaseClient.storage.from('pdfs').remove([fileName]);
+             await supabaseClient.from('notes').delete().eq('id', id);
+             showToast("Deleted"); await init(); renderHierarchy('manage', 'course');
+        }
+
+        async function init() {
+            const { data } = await supabaseClient.from('notes').select('*');
+            allDatabaseData = data || [];
+            updateChainedData();
+            const courses = [...new Set(allDatabaseData.map(d => d.course))];
+            const list = document.getElementById('course-list'); list.innerHTML = "";
+            courses.forEach(c => {
+                const div = document.createElement('div'); div.className = 'course-btn'; div.innerText = c;
+                div.onclick = () => {
+                    loadCourseContent(c, div);
+                    toggleSidebar(); // Close sidebar on mobile select
+                }; 
+                list.appendChild(div);
+            });
+        }
+        
+        function updateChainedData() {
+             const cVal = document.getElementById('adm-course').value, yVal = document.getElementById('adm-year').value;
+             populateDropdown('course-drop', 'adm-course', [...new Set(allDatabaseData.map(d => d.course))]);
+             populateDropdown('year-drop', 'adm-year', cVal ? [...new Set(allDatabaseData.filter(d => d.course === cVal).map(d => d.year))] : [...new Set(allDatabaseData.map(d => d.year))]);
+             populateDropdown('sub-drop', 'adm-subject', (cVal && yVal) ? [...new Set(allDatabaseData.filter(d => d.course === cVal && d.year === yVal).map(d => d.subject))] : [...new Set(allDatabaseData.map(d => d.subject))]);
+        }
+        function populateDropdown(dId, iId, l) { document.getElementById(dId).innerHTML = l.map(i=>`<div class="dropdown-item" onclick="selectItem('${iId}','${dId}','${i}')">${i}</div>`).join(''); }
+        function selectItem(i,d,v){document.getElementById(i).value=v;document.getElementById(d).style.display='none';updateChainedData();}
+        function showDropdown(id){document.getElementById(id).style.display='block';updateChainedData();}
+        function filterDropdown(iId,dId){const v=document.getElementById(iId).value.toLowerCase();document.querySelectorAll(`#${dId} .dropdown-item`).forEach(i=>i.style.display=i.innerText.toLowerCase().includes(v)?'block':'none');}
+        window.onclick=e=>{if(!e.target.matches('.custom-select-input'))document.querySelectorAll('.custom-dropdown-list').forEach(d=>d.style.display='none');}
+        
+        async function loadCourseContent(c, el) { 
+            document.querySelectorAll('.course-btn').forEach(b=>b.classList.remove('active')); if(el) el.classList.add('active');
+            document.getElementById('current-course').innerText=c;
+            const {data}=await supabaseClient.from('notes').select('*').eq('course',c);
+            currentCourseData=data||[];
+            const years=[...new Set(currentCourseData.map(d=>d.year))];
+            const tabs=document.getElementById('tabs-bar'); tabs.innerHTML="";
+            years.forEach(y=>{const b=document.createElement('button');b.className='tab-btn';b.innerText=y;b.onclick=()=>filterByYear(y,b);tabs.appendChild(b);});
+            renderGrid(currentCourseData);
+        }
+        function filterByYear(y,el){document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));el.classList.add('active');renderGrid(currentCourseData.filter(n=>n.year===y));}
+        function handleSearch() {
+            const query = document.getElementById('search-input').value.toLowerCase();
+            renderGrid(currentCourseData.filter(n => n.subject.toLowerCase().includes(query)));
+        }
+
+        function openProfile() { 
+            if(!userData) return showToast("Login first", "error");
+            document.getElementById('prof-name').value=userData.name||""; document.getElementById('prof-email').value=userData.email||""; document.getElementById('prof-phone').value=userData.phone||""; document.getElementById('prof-dob').value=userData.dob||"";
+            document.getElementById('profile-modal').style.display='flex';
+        }
+        async function updateProfile() {
+            await supabaseClient.from('app_users').update({name:document.getElementById('prof-name').value, phone:document.getElementById('prof-phone').value, dob:document.getElementById('prof-dob').value}).eq('email',currentUserEmail);
+            showToast("Updated"); document.getElementById('profile-modal').style.display='none';
+        }
+        
+        async function toggleTheme() {
+            const isDark = document.body.classList.toggle('dark-mode');
+            const theme = isDark ? 'dark' : 'light';
+            document.getElementById('theme-icon').className = isDark ? 'fas fa-sun' : 'fas fa-moon';
+            if(currentUserEmail) {
+                await supabaseClient.from('app_users').update({ theme_preference: theme }).eq('email', currentUserEmail);
+            }
+        }
+
+        function applyTheme(theme) {
+            const isDark = (theme === 'dark');
+            document.body.classList.toggle('dark-mode', isDark);
+            document.getElementById('theme-icon').className = isDark ? 'fas fa-sun' : 'fas fa-moon';
+        }
+
+        function showToast(m,t="success"){const c=document.getElementById('toast-container'),d=document.createElement('div');d.className=`toast ${t}`;d.innerText=m;c.appendChild(d);setTimeout(()=>d.remove(),3000);}
+        function toggleLoading(id,l,t){const b=document.getElementById(id);if(l){b.innerHTML='...';b.classList.add('btn-loading');}else{b.innerHTML=t;b.classList.remove('btn-loading');}}
+        function handleFileDisplay(i){document.getElementById('file-link-display').innerText=i.files[0]?i.files[0].name:"";}
+    </script>
+</body>
+</html>
